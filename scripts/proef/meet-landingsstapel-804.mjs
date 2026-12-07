@@ -422,10 +422,10 @@ async function prepare() {
 }
 
 async function observe(arm, kind, measureCompare, rep, position, manifest) {
-  const model = arm === 'guarded';
+  const model = arm.startsWith('guarded');
   const count = model ? size : manifest.ordinaryCount;
   const file = model ? 'planned.ifc' : 'ordinary.ifc';
-  const session = await setup({ model, file, version: arm === 'main' ? 'main' : 'head', fakeClock: kind === 'autosave' });
+  const session = await setup({ model, file, version: arm === 'main' || arm === 'guarded-main' ? 'main' : 'head', fakeClock: kind === 'autosave' });
   const { page, open, context, errors, coverage } = session;
   let download;
   let openReadyAt;
@@ -476,6 +476,17 @@ async function observe(arm, kind, measureCompare, rep, position, manifest) {
       }
     } else {
       const live = await openReady(session, file, count, model, true);
+      if (arm === 'guarded-copy') {
+        const copy = await page.evaluate(id => {
+          const s = window.__OPS__.store.getState();
+          const copyId = s.duplicateDocument();
+          window.__OPS__.store.getState().switchDocument(id);
+          const after = window.__OPS__.store.getState();
+          return { copyId, active: after.activeDocumentId, tabs: after.documents.length, dirty: after.isDirty };
+        }, live.id);
+        assert.notEqual(copy.copyId, live.id);
+        assert.deepEqual({ active: copy.active, tabs: copy.tabs, dirty: copy.dirty }, { active: live.id, tabs: 2, dirty: false });
+      }
       if (kind === 'tab') {
         second = 'second-ordinary.ifc';
         await page.evaluate(async ({ file, second }) => {
@@ -638,7 +649,7 @@ try {
     }
     for (const kind of requested.filter(path => ![...paired.values()].includes(path))) {
       for (const compare of comparison === 'both' ? ['on', 'off'] : [comparison]) {
-        const [a, b] = compare === 'on' ? ['guarded', 'ordinary'] : ['ordinary', 'main'];
+        const [a, b] = { on: ['guarded', 'ordinary'], off: ['ordinary', 'main'], copy: ['guarded-copy', 'guarded'], guarded: ['guarded', 'guarded-main'] }[compare];
         for (let rep = Number(firstBlock); rep < Number(firstBlock) + repeats; rep++) {
           for (const [position, arm] of (mode === 'audit' ? [a, b] : rep % 2 ? [a, b, b, a] : [b, a, a, b]).entries()) {
             const sample = await observe(arm, kind, compare, rep, position, manifest);

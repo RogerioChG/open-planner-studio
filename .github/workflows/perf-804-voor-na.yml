@@ -162,6 +162,7 @@ jobs:
       BLOCKS: ${{ matrix.blocks || '5' }}
       FIRST: ${{ matrix.first || '1' }}
       BUILD_ID: ${{ inputs.builds || github.run_id }}
+      COMPARE: ${{ matrix.compare || 'off' }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -211,11 +212,11 @@ jobs:
         env:
           V9_STAGE_PROBE: same-origin
           V9_WORKER_CLOCK: ${{ matrix.stage || '' }}
-        run: node scripts/proef/meet-landingsstapel-804.mjs measure "$SIZE" "$ACTIONS" off "$BLOCKS" matrix fixtures "$FIRST" | tee timings.log
+        run: node scripts/proef/meet-landingsstapel-804.mjs measure "$SIZE" "$ACTIONS" "${COMPARE:-off}" "$BLOCKS" matrix fixtures "$FIRST" | tee timings.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: r3-observations-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.pr }}-${{ matrix.size }}-${{ matrix.first || '1' }}-${{ matrix.actions || 'save' }}-${{ matrix.stage || 'plain' }}
+          name: r3-observations-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.pr }}-${{ matrix.size }}-${{ matrix.first || '1' }}-${{ matrix.actions || 'save' }}-${{ matrix.stage || 'plain' }}-${{ matrix.compare || 'off' }}
           path: |
             audit.json
             guard-production.json
