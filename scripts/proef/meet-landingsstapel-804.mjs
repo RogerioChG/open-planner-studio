@@ -425,7 +425,7 @@ async function observe(arm, kind, measureCompare, rep, position, manifest) {
   const model = arm.startsWith('guarded');
   const count = model ? size : manifest.ordinaryCount;
   const file = model ? 'planned.ifc' : 'ordinary.ifc';
-  const session = await setup({ model, file, version: arm === 'main' || arm === 'guarded-main' ? 'main' : 'head', fakeClock: kind === 'autosave' });
+  const session = await setup({ model, file, version: arm === 'main' || arm.endsWith('-main') ? 'main' : 'head', fakeClock: kind === 'autosave' });
   const { page, open, context, errors, coverage } = session;
   let download;
   let openReadyAt;
@@ -476,7 +476,7 @@ async function observe(arm, kind, measureCompare, rep, position, manifest) {
       }
     } else {
       const live = await openReady(session, file, count, model, true);
-      if (arm === 'guarded-copy') {
+      if (arm.startsWith('guarded-copy')) {
         const copy = await page.evaluate(id => {
           const s = window.__OPS__.store.getState();
           const before = s.documents.length;
@@ -650,7 +650,7 @@ try {
     }
     for (const kind of requested.filter(path => ![...paired.values()].includes(path))) {
       for (const compare of comparison === 'both' ? ['on', 'off'] : [comparison]) {
-        const [a, b] = { on: ['guarded', 'ordinary'], off: ['ordinary', 'main'], copy: ['guarded-copy', 'guarded'], guarded: ['guarded', 'guarded-main'] }[compare];
+        const [a, b] = { on: ['guarded', 'ordinary'], off: ['ordinary', 'main'], copy: ['guarded-copy', 'guarded'], guarded: ['guarded', 'guarded-main'], copyguard: ['guarded-copy', 'guarded-copy-main'] }[compare];
         for (let rep = Number(firstBlock); rep < Number(firstBlock) + repeats; rep++) {
           for (const [position, arm] of (mode === 'audit' ? [a, b] : rep % 2 ? [a, b, b, a] : [b, a, a, b]).entries()) {
             const sample = await observe(arm, kind, compare, rep, position, manifest);
