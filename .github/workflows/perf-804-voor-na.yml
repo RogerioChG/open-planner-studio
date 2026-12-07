@@ -21,7 +21,7 @@ permissions:
 jobs:
   mergeopslag:
     if: inputs.mode == 'mergeopslag'
-    name: merge-opslag ${{ matrix.size }} taken, voor = ${{ matrix.voor }}, na = ${{ matrix.na }}
+    name: merge-opslag ${{ matrix.size }} taken, voor = ${{ matrix.voor }}, na = ${{ matrix.na }}${{ matrix.part && format(', deel {0}', matrix.part) || '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 300
     strategy:
@@ -81,7 +81,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: mergeopslag-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.size }}
+          name: mergeopslag-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.size }}-${{ matrix.part || '1' }}
           path: mergeopslag.log
           retention-days: 14
   build:
