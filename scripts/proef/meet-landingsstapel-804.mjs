@@ -479,13 +479,14 @@ async function observe(arm, kind, measureCompare, rep, position, manifest) {
       if (arm === 'guarded-copy') {
         const copy = await page.evaluate(id => {
           const s = window.__OPS__.store.getState();
+          const before = s.documents.length;
           const copyId = s.duplicateDocument();
           window.__OPS__.store.getState().switchDocument(id);
           const after = window.__OPS__.store.getState();
-          return { copyId, active: after.activeDocumentId, tabs: after.documents.length, dirty: after.isDirty };
+          return { copyId, active: after.activeDocumentId, tabs: after.documents.length - before, dirty: after.isDirty };
         }, live.id);
         assert.notEqual(copy.copyId, live.id);
-        assert.deepEqual({ active: copy.active, tabs: copy.tabs, dirty: copy.dirty }, { active: live.id, tabs: 2, dirty: false });
+        assert.deepEqual({ active: copy.active, tabs: copy.tabs, dirty: copy.dirty }, { active: live.id, tabs: 1, dirty: false });
       }
       if (kind === 'tab') {
         second = 'second-ordinary.ifc';
