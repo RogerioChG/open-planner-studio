@@ -14,12 +14,19 @@ for (const name of files) {
     const file = f.url ? f.url.slice(f.url.lastIndexOf('/') + 1) : '';
     return `${f.functionName || '(anon)'} ${file}:${f.lineNumber + 1}:${f.columnNumber + 1}`;
   };
-  const self = new Map(), total = new Map();
+  const self = new Map(), total = new Map(), chains = new Map(), lines = new Map();
+  const watch = /computeResourceLoad|state-vendor|materializeLibraryBoundary|switchDocument|capturePayload|publishActivation/;
   for (let i = 0; i < profile.samples.length; i++) {
     const dt = (profile.timeDeltas[i + 1] ?? 0) / 1000;
     let id = profile.samples[i];
     const leaf = byId.get(id);
     self.set(keyOf(leaf), (self.get(keyOf(leaf)) ?? 0) + dt);
+    if (watch.test(keyOf(leaf))) {
+      const chain = [];
+      for (let up = id, n = 0; up !== undefined && n < 9; up = parent.get(up), n++) chain.push(byId.get(up).callFrame.functionName || '(anon)');
+      const ck = keyOf(leaf).split(' ')[0] + ' <- ' + chain.slice(1).join(' <- ');
+      chains.set(ck, (chains.get(ck) ?? 0) + dt);
+    }
     const seen = new Set();
     while (id !== undefined) {
       const key = keyOf(byId.get(id));
@@ -27,9 +34,16 @@ for (const name of files) {
       id = parent.get(id);
     }
   }
+  for (const node of profile.nodes) {
+    if (!/computeResourceLoad|materializeLibraryBoundary/.test(node.callFrame.functionName) || !node.positionTicks) continue;
+    for (const tick of node.positionTicks) {
+      const lk = node.callFrame.functionName + ':' + tick.line;
+      lines.set(lk, (lines.get(lk) ?? 0) + tick.ticks);
+    }
+  }
   const key = phase + ' ' + arm;
   if (!groups.has(key)) groups.set(key, []);
-  groups.get(key).push({ self, total });
+  groups.get(key).push({ self, total, chains, lines });
 }
 const mean = (list, field) => {
   const sum = new Map();
@@ -41,11 +55,11 @@ for (const phase of phases) {
   const on = groups.get(phase + ' ord-on') ?? groups.get(phase + ' model-on');
   const off = groups.get(phase + ' ord-off') ?? groups.get(phase + ' eq-off');
   if (!on || !off) continue;
-  for (const field of ['total', 'self']) {
+  for (const field of ['total', 'self', 'chains', 'lines']) {
     const a = mean(on, field), b = mean(off, field);
     const keys = new Set([...a.keys(), ...b.keys()]);
     const rows = [...keys].map(k => ({ k, on: a.get(k) ?? 0, off: b.get(k) ?? 0 })).map(r => ({ ...r, d: r.on - r.off }))
-      .filter(r => !/^\((idle|program|root|garbage collector)\)/.test(r.k) || field === 'self');
+      .filter(r => !/^\((idle|program|root|garbage collector)\)/.test(r.k) || field !== 'total');
     rows.sort((x, y) => y.d - x.d);
     console.log(`PROFIEL ${phase} ${field} n=${on.length}/${off.length}`);
     for (const r of rows.slice(0, 45)) console.log(`PROFIEL ${phase} ${field} +${r.d.toFixed(2)} on=${r.on.toFixed(2)} off=${r.off.toFixed(2)} ${r.k}`);
