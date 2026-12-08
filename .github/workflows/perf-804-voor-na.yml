@@ -33,6 +33,7 @@ jobs:
       SIZE: ${{ matrix.size }}
       BLOCKS: ${{ matrix.blocks }}
       REPS: ${{ matrix.reps }}
+      NODE_FLAGS: ${{ matrix.flags || '' }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -72,7 +73,7 @@ jobs:
           for block in $(seq 1 "$BLOCKS"); do
             if [ $((block % 2)) -eq 1 ]; then order="voor na na voor"; else order="na voor voor na"; fi
             for arm in $order; do
-              node "$arm.mjs" "$SIZE" "$REPS" "$arm" > run.log 2>&1 || true
+              node $NODE_FLAGS "$arm.mjs" "$SIZE" "$REPS" "$arm" > run.log 2>&1 || true
               line="$(grep '^MERGEOPSLAG ' run.log || true)"
               if [ -z "$line" ]; then cat run.log; exit 1; fi
               echo "$line" | sed "s/^MERGEOPSLAG /MERGEOPSLAG {\"block\":$block,/;s/,{\"arm/,\"arm/" | tee -a mergeopslag.log

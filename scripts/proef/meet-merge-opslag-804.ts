@@ -1,4 +1,4 @@
-import { performance } from 'node:perf_hooks';
+import { performance, PerformanceObserver } from 'node:perf_hooks';
 import { generateBenchmarkProject } from '@/services/benchmark/generateProject';
 import { writeIFC, writeIFCWithChoices } from '@/services/ifc/ifcWriter';
 import { cloneDomain, openForeign, tryMerge, type Domain } from '@/../tests/planning/ifcMergeKern';
@@ -30,7 +30,10 @@ const edited: Domain = edit === 'veld'
   : await storeEdit(cloneDomain(opened), (s) => { s.updateTask(leaf, { description: 'meting' }); });
 const warm = await tryMerge(edited, opened.ifcSource!);
 if (!warm.ok) throw new Error(`merge weigert: ${warm.error.cases.map(c => `${c.kind}: ${c.detail}`).join(' | ').slice(0, 2000)}`);
-const merge: number[] = [], ordinary: number[] = [];
+const gcs: { start: number; end: number; kind: number }[] = [];
+const observer = new PerformanceObserver(list => { for (const e of list.getEntries()) gcs.push({ start: e.startTime, end: e.startTime + e.duration, kind: (e as unknown as { detail?: { kind?: number } }).detail?.kind ?? 0 }); });
+observer.observe({ entryTypes: ['gc'] });
+const merge: number[] = [], ordinary: number[] = [], windows: [number, number][] = [], settled: number[] = [];
 for (let i = 0; i < reps; i++) {
   const t0 = performance.now();
   const r = await tryMerge(edited, opened.ifcSource!);
@@ -38,6 +41,20 @@ for (let i = 0; i < reps; i++) {
   if (!r.ok) throw new Error('merge weigert bij herhaling');
   const t1 = performance.now();
   writeIFC(edited);
-  ordinary.push(performance.now() - t1);
+  const t2 = performance.now();
+  ordinary.push(t2 - t1);
+  windows.push([t1, t2]);
+  const collect = (globalThis as { gc?: () => void }).gc;
+  if (collect) {
+    collect();
+    const t3 = performance.now();
+    writeIFC(edited);
+    settled.push(performance.now() - t3);
+  }
 }
-console.log('MERGEOPSLAG ' + JSON.stringify({ arm: armName, size: sizeText, tasks: edited.tasks.length, preserved: walls.length, merge, ordinary }));
+await new Promise(resolve => setTimeout(resolve, 100));
+observer.disconnect();
+const inWindow = ([a, b]: [number, number]) => gcs.filter(g => g.end > a && g.start < b);
+const ordinaryGc = windows.map(w => inWindow(w).reduce((sum, g) => sum + Math.min(g.end, w[1]) - Math.max(g.start, w[0]), 0));
+const ordinaryGcKinds = windows.map(w => inWindow(w).map(g => g.kind));
+console.log('MERGEOPSLAG ' + JSON.stringify({ arm: armName, size: sizeText, tasks: edited.tasks.length, preserved: walls.length, merge, ordinary, ordinaryGc, ordinaryGcKinds, settled }));
