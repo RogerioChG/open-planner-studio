@@ -92,7 +92,8 @@ jobs:
           sha256sum meting/files/*
           npm ci
           npx --no-install playwright install --with-deps --only-shell chromium
-      - env:
+      - shell: bash
+        env:
           SIZE: ${{ matrix.size }}
           ACTION: ${{ matrix.action }}
           COMPARISON: ${{ matrix.comparison }}

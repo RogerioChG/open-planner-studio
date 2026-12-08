@@ -43,6 +43,7 @@ console.log('ENV ' + JSON.stringify({ action, comparison, size, blocks, first, c
 
 function install({ flag, file }) {
   localStorage.setItem('ops-featureFlags', JSON.stringify(flag ? { ifcForeignContent: true } : {}));
+  Object.defineProperty(document, 'featurePolicy', { configurable: true, value: undefined });
   const now = performance.now.bind(performance);
   const state = window.__matrix = { now, file, pending: 0, kind: null, armed: false };
   state.begin = (kind, id) => {
