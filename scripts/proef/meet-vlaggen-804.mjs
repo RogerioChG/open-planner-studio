@@ -224,8 +224,8 @@ async function observe(arm, slot, rep, position) {
           const pathOf = start => {
             const prev = new Map([[start, null]]);
             const queue = [start];
-            while (queue.length) {
-              const n = queue.shift();
+            for (let qi = 0; qi < queue.length; qi++) {
+              const n = queue[qi];
               if (n === 0) break;
               for (const [r, edge] of retainers[n]) if (!prev.has(r)) { prev.set(r, [n, edge]); queue.push(r); }
             }
@@ -240,7 +240,7 @@ async function observe(arm, slot, rep, position) {
           for (let n = 0; n < count; n++) if (snap.strings[snap.nodes[n * w + ni]] === 'system / JSArrayBufferData' && snap.nodes[n * w + si] > 100000) big.push(n);
           for (const n of big) console.log('PAD ' + JSON.stringify({ arm, what: 'buffer', path: pathOf(n) }));
           const sliced = [];
-          for (let n = 0; n < count && sliced.length < 400; n++) if (types[snap.nodes[n * w + ti]] === 'sliced string') sliced.push(n);
+          for (let n = 0; n < count && sliced.length < 60; n++) if (types[snap.nodes[n * w + ti]] === 'sliced string') sliced.push(n);
           const seenPaths = new Map();
           for (const n of sliced) { const p = pathOf(n).slice(-8).map(x => x.replace(/#\d+/, '').replace(/@\d+/, '')).join(' '); seenPaths.set(p, (seenPaths.get(p) ?? 0) + 1); }
           for (const [p, c] of [...seenPaths].sort((x, y) => y[1] - x[1]).slice(0, 8)) console.log('SLICED ' + JSON.stringify({ arm, c, p }));
