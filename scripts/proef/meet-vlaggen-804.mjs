@@ -181,6 +181,15 @@ async function observe(arm, slot, rep, position) {
       const two = await openPlain(session, 'tweede-' + file, count, model);
       assert.notEqual(one.id, two.id);
       await settle(page);
+      if (process.env.VLAG_BERICHTEN === '1') {
+        const heap = await context.newCDPSession(page);
+        await heap.send('HeapProfiler.enable');
+        for (let i = 0; i < 3; i++) await heap.send('HeapProfiler.collectGarbage');
+        const usage = await heap.send('Runtime.getHeapUsage');
+        const objects = await page.evaluate(() => { const st = window.__OPS__.store.getState(); return st.documents.map(d => ({ id: d.id, keys: d.payload ? Object.keys(d.payload).length : 0, scan: d.sourceScan ? Object.keys(d.sourceScan) : null, content: d.content ?? null })); });
+        console.log('HEAP ' + JSON.stringify({ arm, rep, position, used: usage.usedSize, total: usage.totalSize, objects }));
+        await heap.detach();
+      }
       for (const [name, target] of [['tab-heen', one.id], ['tab-terug', two.id]]) {
         if (process.env.VLAG_BERICHTEN === '1') {
           const frozen = await page.evaluate(() => {
