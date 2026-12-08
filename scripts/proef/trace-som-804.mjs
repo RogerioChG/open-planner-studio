@@ -10,17 +10,17 @@ for (const file of process.argv.slice(2)) {
     if (marker) { phase = marker[2] === 'START' ? marker[1] : `na-${marker[1]}`; continue; }
     if (phase !== 'ORD' && phase !== 'SET') continue;
     let kind, fn;
-    let m = /\[bailout \(kind: ([\w-]+)[^)]*\): begin\. deoptimizing \S+ <JSFunction (\S+)/.exec(line);
+    let m = /\[bailout \(kind: ([\w-]+)[^)]*\): begin\. deoptimizing \S+ <JSFunction ([^ >]*)/.exec(line);
     if (m) { kind = `deopt`; fn = m[2]; }
-    m = m ?? /\[compiling method \S+ <JSFunction (\S+)[^>]*> \(target (\w+)\)(, mode: (\w+))?/.exec(line);
+    m = m ?? /\[compiling method \S+ <JSFunction ([^ >]*)[^>]*> \(target (\w+)\)(, mode: (\w+))?/.exec(line);
     if (!kind && m) { kind = `compile-${m[2]}${m[4] ? '-' + m[4] : ''}`; fn = m[1]; }
     if (!kind) {
-      m = /\[completed (?:optimizing|compiling) \S+ <JSFunction (\S+)[^>]*> \(target (\w+)\)/.exec(line);
+      m = /\[completed (?:optimizing|compiling) \S+ <JSFunction ([^ >]*)[^>]*> \(target (\w+)\)/.exec(line);
       if (m) { kind = `done-${m[2]}`; fn = m[1]; }
     }
     if (!kind) continue;
     const w = per.windows[phase] ??= {};
-    const key = `${kind} ${fn}`;
+    const key = `${kind} ${fn === '(sfi' || fn === '' ? '(anon)' : fn}`;
     w[key] = (w[key] ?? 0) + 1;
   }
 }
