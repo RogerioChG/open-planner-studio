@@ -202,13 +202,32 @@ async function observe(arm, slot, rep, position) {
           console.log('BEVROREN ' + JSON.stringify({ arm, name, ...frozen }));
         }
         await page.evaluate(id => window.__matrix.begin('tab', id), target);
+        if (process.env.VLAG_BERICHTEN === '1') await page.evaluate(() => {
+          const real = Object.isFrozen;
+          const tally = new Map();
+          let calls = 0;
+          window.__vries = { real, tally, calls: () => calls };
+          Object.isFrozen = function (obj) {
+            const r = real(obj);
+            calls++;
+            if (!r) {
+              const sig = Array.isArray(obj) ? 'array' + (obj.length > 20 ? '>20' : obj.length) + ':' + (obj[0] && typeof obj[0] === 'object' ? Object.keys(obj[0]).slice(0, 6).join(',') : typeof obj[0])
+                : obj instanceof Map ? 'map' + obj.size : Object.keys(obj).slice(0, 8).join(',');
+              tally.set(sig, (tally.get(sig) ?? 0) + 1);
+            }
+            return r;
+          };
+        });
         const cdp = profile ? await startProfiler(context, page) : null;
         await page.locator(`[data-ops-tab="${target}"]`).click();
         await page.waitForFunction(() => window.__matrix.finished !== null && window.__matrix.painted !== null);
         if (cdp) await writeFile(`profiel-${arm}-${rep}-${position}-${name}.cpuprofile.gz`, gzipSync(JSON.stringify((await cdp.send('Profiler.stop')).profile)));
         const t = await page.evaluate(() => { const m = window.__matrix; m.armed = false; return { start: m.start, finished: m.finished, painted: m.painted, posts: m.posts }; });
         assert(t.finished > t.start && t.painted >= t.finished, JSON.stringify(t));
-        if (process.env.VLAG_BERICHTEN === '1') console.log('BERICHTEN ' + JSON.stringify({ arm, name, posts: t.posts }));
+        if (process.env.VLAG_BERICHTEN === '1') {
+          const vries = await page.evaluate(() => { const v = window.__vries; Object.isFrozen = v.real; return { calls: v.calls(), top: [...v.tally].sort((x, y) => y[1] - x[1]).slice(0, 15) }; });
+          console.log('VRIES ' + JSON.stringify({ arm, name, ...vries }));
+        }
         samples.push({ action: name, elapsed: t.finished - t.start }, { action: name + '-paint', elapsed: t.painted - t.start });
         await settle(page);
       }
