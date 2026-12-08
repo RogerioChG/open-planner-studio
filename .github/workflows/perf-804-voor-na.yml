@@ -206,6 +206,32 @@ jobs:
           sha256sum matrix/head/assets/ifcSave.worker-*.js matrix/main/assets/ifcSave.worker-*.js | tee worker-sha256.txt
           wc -c matrix/{head,main}/assets/{ifcSave,recoverySnapshot}.worker-*.js | tee worker-sizes.txt
           node scripts/proef/meet-landingsstapel-804.mjs audit "$SIZE" all off 1 matrix fixtures
+      - if: inputs.mode == 'audit' || matrix.stage == 'audit'
+        run: |
+          cat > /tmp/audit-sum.mjs <<'SUMEOF'
+          import { readFileSync } from 'node:fs';
+          const audits = JSON.parse(readFileSync('audit.json', 'utf8'));
+          const paths = [...new Set(audits.map(a => a.path))];
+          for (const path of paths) {
+            const fn = arm => audits.find(a => a.arm === arm && a.path === path)?.functions ?? {};
+            const main = fn('main'), head = fn('head');
+            const names = [...new Set([...Object.keys(main), ...Object.keys(head)])].sort();
+            const differ = names.filter(n => main[n]?.sha256 !== head[n]?.sha256);
+            console.log(`AUDIT ${path} ${names.length} functies, ${differ.length} verschillen`);
+            for (const n of differ) {
+              const where = !main[n] ? 'alleen head' : !head[n] ? 'alleen main' : 'anders';
+              console.log(`AUDIT ${path} ${where} ${n}`);
+              if (where === 'anders') {
+                const a = main[n].rows.map(r => r.code).join('\n'), b = head[n].rows.map(r => r.code).join('\n');
+                let i = 0; while (i < a.length && a[i] === b[i]) i++;
+                console.log(`AUDITDIFF ${path} ${n} main: ${JSON.stringify(a.slice(Math.max(0, i - 60), i + 120))}`);
+                console.log(`AUDITDIFF ${path} ${n} head: ${JSON.stringify(b.slice(Math.max(0, i - 60), i + 120))}`);
+              }
+            }
+          }
+          console.log('GUARD ' + readFileSync('guard-production.json', 'utf8'));
+          SUMEOF
+          node /tmp/audit-sum.mjs
       - if: (inputs.mode == 'timing' || inputs.mode == 'recheck') && matrix.stage != 'audit'
         shell: bash
         env:
