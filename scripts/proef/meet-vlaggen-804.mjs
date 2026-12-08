@@ -206,7 +206,15 @@ async function observe(arm, slot, rep, position) {
           const real = Object.isFrozen;
           const tally = new Map();
           let calls = 0;
-          window.__vries = { real, tally, calls: () => calls };
+          const changes = [];
+          const t0 = performance.now();
+          const stop = window.__OPS__.store.subscribe((st, prev) => {
+            const keys = Object.keys(st).filter(k => st[k] !== prev[k] && typeof st[k] !== 'function');
+            const ui = st.ui !== prev.ui ? Object.keys(st.ui).filter(k => st.ui[k] !== prev.ui[k]) : [];
+            changes.push((performance.now() - t0).toFixed(1) + ':' + keys.join(',') + (ui.length ? ' ui=' + ui.join(',') : '') + ' @' + (new Error().stack.split('\n').slice(2, 9).map(l => l.trim().split(' ')[1]).join('<')));
+          });
+          setTimeout(stop, 400);
+          window.__vries = { real, tally, calls: () => calls, changes };
           Object.isFrozen = function (obj) {
             const r = real(obj);
             calls++;
@@ -225,7 +233,8 @@ async function observe(arm, slot, rep, position) {
         const t = await page.evaluate(() => { const m = window.__matrix; m.armed = false; return { start: m.start, finished: m.finished, painted: m.painted, posts: m.posts }; });
         assert(t.finished > t.start && t.painted >= t.finished, JSON.stringify(t));
         if (process.env.VLAG_BERICHTEN === '1') {
-          const vries = await page.evaluate(() => { const v = window.__vries; Object.isFrozen = v.real; return { calls: v.calls(), top: [...v.tally].sort((x, y) => y[1] - x[1]).slice(0, 15) }; });
+          await page.evaluate(() => new Promise(done => setTimeout(done, 450)));
+          const vries = await page.evaluate(() => { const v = window.__vries; Object.isFrozen = v.real; return { calls: v.calls(), changes: v.changes }; });
           console.log('VRIES ' + JSON.stringify({ arm, name, ...vries }));
         }
         samples.push({ action: name, elapsed: t.finished - t.start }, { action: name + '-paint', elapsed: t.painted - t.start });
