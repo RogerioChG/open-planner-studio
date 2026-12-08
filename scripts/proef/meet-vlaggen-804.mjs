@@ -188,6 +188,25 @@ async function observe(arm, slot, rep, position) {
         const usage = await heap.send('Runtime.getHeapUsage');
         const objects = await page.evaluate(() => { const st = window.__OPS__.store.getState(); return st.documents.map(d => ({ id: d.id, keys: d.payload ? Object.keys(d.payload).length : 0, scan: d.sourceScan ? Object.keys(d.sourceScan) : null, content: d.content ?? null })); });
         console.log('HEAP ' + JSON.stringify({ arm, rep, position, used: usage.usedSize, total: usage.totalSize, objects }));
+        if (rep === 1) {
+          const chunks = [];
+          heap.on('HeapProfiler.addHeapSnapshotChunk', e => chunks.push(e.chunk));
+          await heap.send('HeapProfiler.takeHeapSnapshot', { reportProgress: false });
+          const snap = JSON.parse(chunks.join(''));
+          const f = snap.snapshot.meta.node_fields, types = snap.snapshot.meta.node_types[0];
+          const w = f.length, ti = f.indexOf('type'), ni = f.indexOf('name'), si = f.indexOf('self_size');
+          const agg = new Map();
+          for (let i = 0; i < snap.nodes.length; i += w) {
+            const type = types[snap.nodes[i + ti]];
+            let name = snap.strings[snap.nodes[i + ni]];
+            if (type === 'string' || type === 'concatenated string' || type === 'sliced string') name = 'len' + (name.length > 10000 ? '>10k' : name.length > 1000 ? '>1k' : '<1k');
+            const key = type + ' ' + String(name).slice(0, 60);
+            const cur = agg.get(key) ?? [0, 0];
+            cur[0] += snap.nodes[i + si]; cur[1]++;
+            agg.set(key, cur);
+          }
+          console.log('SNAP ' + JSON.stringify({ arm, rows: [...agg].filter(([, v]) => v[0] > 20000).map(([k, v]) => [k, v[0], v[1]]) }));
+        }
         await heap.detach();
       }
       for (const [name, target] of [['tab-heen', one.id], ['tab-terug', two.id]]) {
