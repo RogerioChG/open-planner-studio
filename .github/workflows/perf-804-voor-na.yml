@@ -193,6 +193,14 @@ jobs:
           npm ci
           npx --no-install playwright install --only-shell chromium
           curl --retry 2 -fsSLo matrix/model.ifc 'https://raw.githubusercontent.com/ThatOpen/engine_web-ifc/88c83d0ca5feb93fdaa571c606b910e58a2bbf76/tests/ifcfiles/public/C20-Institute-Var-2.ifc'
+      - if: matrix.variant == 'nietascii'
+        shell: bash
+        run: |
+          set -eu
+          npx --no-install esbuild scripts/proef/maak-niet-ascii-804.ts --bundle --platform=node --format=esm --alias:@=./src --log-level=error \
+            --define:import.meta.env.DEV=false --define:import.meta.env.PROD=true '--define:import.meta.env.MODE="production"' '--define:__OPS_DEV_INSTANCE__="test"' --outfile=nietascii.mjs
+          node nietascii.mjs fixtures/ordinary.ifc fixtures/ordinary.ifc
+          sha256sum fixtures/ordinary.ifc
       - if: inputs.mode == 'cold'
         shell: bash
         env:
@@ -243,7 +251,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: r3-observations-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.pr }}-${{ matrix.size }}-${{ matrix.first || '1' }}-${{ matrix.actions || 'save' }}-${{ matrix.stage || 'plain' }}
+          name: r3-observations-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.pr }}-${{ matrix.size }}-${{ matrix.first || '1' }}-${{ matrix.actions || 'save' }}-${{ matrix.stage || 'plain' }}-${{ matrix.variant || 'gewoon' }}
           path: |
             audit.json
             guard-production.json
