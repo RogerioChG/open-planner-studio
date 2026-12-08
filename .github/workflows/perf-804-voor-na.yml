@@ -214,7 +214,9 @@ jobs:
           const paths = [...new Set(audits.map(a => a.path))];
           for (const path of paths) {
             const fn = arm => audits.find(a => a.arm === arm && a.path === path)?.functions ?? {};
-            const main = fn('main'), head = fn('head');
+            const arms = [...new Set(audits.map(a => a.arm))];
+            console.log(`AUDIT armen ${arms.join(',')}`);
+            const main = fn('main'), head = fn(arms.find(arm => arm !== 'main'));
             const names = [...new Set([...Object.keys(main), ...Object.keys(head)])].sort();
             const differ = names.filter(n => main[n]?.sha256 !== head[n]?.sha256);
             console.log(`AUDIT ${path} ${names.length} functies, ${differ.length} verschillen`);
