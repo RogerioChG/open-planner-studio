@@ -39,11 +39,12 @@ jobs:
           package-manager-cache: false
       - env:
           SHA: ${{ matrix.sha }}
+          MINIFY: ${{ matrix.minify || 'true' }}
           VITE_OPS_BENCH_BRIDGE: '1'
         run: |
           test "$(git rev-parse HEAD)" = "$SHA"
           npm ci
-          npx --no-install vite build
+          npx --no-install vite build --minify "$MINIFY"
           node scripts/run-ts.mjs scripts/measure-large-plans-data.ts --out plans --sizes 1000,10000 --repeats 1
           mkdir -p dist-meting/files
           mv dist dist-meting/build
@@ -100,7 +101,9 @@ jobs:
           BLOCKS: ${{ matrix.blocks }}
           FIRST: ${{ matrix.first || '1' }}
           VLAG_PROFIEL: ${{ inputs.profile && '1' || '0' }}
-        run: node scripts/proef/meet-vlaggen-804.mjs "$ACTION" "$COMPARISON" "$SIZE" "$BLOCKS" meting/build meting/files "$FIRST" | tee timings.log
+        run: |
+          node scripts/proef/meet-vlaggen-804.mjs "$ACTION" "$COMPARISON" "$SIZE" "$BLOCKS" meting/build meting/files "$FIRST" | tee timings.log
+          if [ "$VLAG_PROFIEL" = 1 ]; then node scripts/proef/profiel-vlag-804.mjs; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
