@@ -28,6 +28,15 @@ const leaf = opened.tasks.find(t => t.childIds.length === 0)!.id;
 const edited: Domain = edit === 'veld'
   ? await storeEdit(cloneDomain(opened), (s) => { s.addCustomField('Nieuw veld', 'text'); })
   : await storeEdit(cloneDomain(opened), (s) => { s.updateTask(leaf, { description: 'meting' }); });
+if (process.argv[5] === 'profile') {
+  const timed = () => { const t = performance.now(); writeIFC(edited); return performance.now() - t; };
+  const pure = Array.from({ length: 25 }, timed);
+  const once = await tryMerge(edited, opened.ifcSource!);
+  if (!once.ok) throw new Error('merge weigert');
+  const post = Array.from({ length: 25 }, timed);
+  console.log('PROFIEL ' + JSON.stringify({ arm: armName, size: sizeText, pure, post }));
+  process.exit(0);
+}
 const warm = await tryMerge(edited, opened.ifcSource!);
 if (!warm.ok) throw new Error(`merge weigert: ${warm.error.cases.map(c => `${c.kind}: ${c.detail}`).join(' | ').slice(0, 2000)}`);
 const gcs: { start: number; end: number; kind: number }[] = [];

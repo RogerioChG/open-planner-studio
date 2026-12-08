@@ -79,6 +79,18 @@ jobs:
               echo "$line" | sed "s/^MERGEOPSLAG /MERGEOPSLAG {\"block\":$block,/;s/,{\"arm/,\"arm/" | tee -a mergeopslag.log
             done
           done
+      - if: matrix.profile
+        shell: bash
+        run: |
+          set -u
+          for block in $(seq 1 "${{ matrix.profile }}"); do
+            if [ $((block % 2)) -eq 1 ]; then order="voor na na voor"; else order="na voor voor na"; fi
+            for arm in $order; do
+              node --cpu-prof --cpu-prof-interval 100 --cpu-prof-dir="prof-$arm" "$arm.mjs" "$SIZE" 1 "$arm" profile > run.log 2>&1 || true
+              grep '^PROFIEL ' run.log || { cat run.log; exit 1; }
+            done
+          done
+          node harness/scripts/proef/profiel-som-804.mjs prof-voor prof-na
       - uses: actions/upload-artifact@v4
         if: always()
         with:
