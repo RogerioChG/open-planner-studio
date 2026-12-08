@@ -14,7 +14,7 @@ for (const name of files) {
     const file = f.url ? f.url.slice(f.url.lastIndexOf('/') + 1) : '';
     return `${f.functionName || '(anon)'} ${file}:${f.lineNumber + 1}:${f.columnNumber + 1}`;
   };
-  const self = new Map(), total = new Map(), chains = new Map(), lines = new Map();
+  const self = new Map(), total = new Map(), chains = new Map(), lines = new Map(), app = new Map();
   const watch = /computeResourceLoad|state-vendor|materializeLibraryBoundary|switchDocument|capturePayload|publishActivation/;
   for (let i = 0; i < profile.samples.length; i++) {
     const dt = (profile.timeDeltas[i + 1] ?? 0) / 1000;
@@ -28,6 +28,15 @@ for (const name of files) {
       const kept = deep ? chain.filter(name => !['(anon)', 'each', 'handleValue', 'freeze', 'isDraft', 'isDraftable', 'isPlainObject', 'getArchtype', 'isFrozen', 'isObjectish', 'isMap'].includes(name)) : chain.slice(1, 9);
       const ck = keyOf(leaf).split(' ')[0] + ' <- ' + kept.slice(0, 14).join(' <- ');
       chains.set(ck, (chains.get(ck) ?? 0) + dt);
+      if (/state-vendor/.test(keyOf(leaf))) {
+        const outside = [];
+        for (let up = id, n = 0; up !== undefined && n < 400 && outside.length < 10; up = parent.get(up), n++) {
+          const node = byId.get(up);
+          if (!/state-vendor/.test(node.callFrame.url)) outside.push(keyOf(node));
+        }
+        const ak = keyOf(leaf) + ' <= ' + outside.join(' <- ');
+        app.set(ak, (app.get(ak) ?? 0) + dt);
+      }
     }
     const seen = new Set();
     while (id !== undefined) {
@@ -57,7 +66,7 @@ for (const phase of phases) {
   const on = groups.get(phase + ' ord-on') ?? groups.get(phase + ' model-on');
   const off = groups.get(phase + ' ord-off') ?? groups.get(phase + ' eq-off');
   if (!on || !off) continue;
-  for (const field of ['total', 'self', 'chains', 'lines']) {
+  for (const field of ['total', 'self', 'chains', 'lines', 'app']) {
     const a = mean(on, field), b = mean(off, field);
     const keys = new Set([...a.keys(), ...b.keys()]);
     const rows = [...keys].map(k => ({ k, on: a.get(k) ?? 0, off: b.get(k) ?? 0 })).map(r => ({ ...r, d: r.on - r.off }))
@@ -68,3 +77,11 @@ for (const phase of phases) {
     for (const r of rows.slice(-8)) console.log(`PROFIEL ${phase} ${field} ${r.d.toFixed(2)} on=${r.on.toFixed(2)} off=${r.off.toFixed(2)} ${r.k}`);
   }
 }
+
+import { execSync } from 'node:child_process';
+const dir = 'meting/build/assets';
+for (const name of readdirSync(dir).filter(n => /^state-vendor.*\.js$/.test(n))) {
+  const text = readFileSync(dir + '/' + name, 'utf8').split('\n');
+  for (let i = 370; i < 420 && i < text.length; i++) console.log(`BRON ${name}:${i + 1} ${text[i].slice(0, 200)}`);
+}
+void execSync;
