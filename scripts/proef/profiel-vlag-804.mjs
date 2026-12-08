@@ -23,8 +23,10 @@ for (const name of files) {
     self.set(keyOf(leaf), (self.get(keyOf(leaf)) ?? 0) + dt);
     if (watch.test(keyOf(leaf))) {
       const chain = [];
-      for (let up = id, n = 0; up !== undefined && n < 9; up = parent.get(up), n++) chain.push(byId.get(up).callFrame.functionName || '(anon)');
-      const ck = keyOf(leaf).split(' ')[0] + ' <- ' + chain.slice(1).join(' <- ');
+      for (let up = id, n = 0; up !== undefined && n < 60; up = parent.get(up), n++) chain.push(byId.get(up).callFrame.functionName || '(anon)');
+      const deep = /state-vendor/.test(keyOf(leaf));
+      const kept = deep ? chain.filter(name => !['(anon)', 'each', 'handleValue', 'freeze', 'isDraft', 'isDraftable', 'isPlainObject', 'getArchtype', 'isFrozen', 'isObjectish', 'isMap'].includes(name)) : chain.slice(1, 9);
+      const ck = keyOf(leaf).split(' ')[0] + ' <- ' + kept.slice(0, 14).join(' <- ');
       chains.set(ck, (chains.get(ck) ?? 0) + dt);
     }
     const seen = new Set();
