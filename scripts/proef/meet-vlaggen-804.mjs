@@ -1,0 +1,204 @@
+import assert from 'node:assert/strict';
+import { createReadStream } from 'node:fs';
+import { readFile, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { extname, join, resolve } from 'node:path';
+import { gzipSync } from 'node:zlib';
+import { chromium } from 'playwright';
+
+const [action, comparison, size, blocksText, buildPath, filesPath, firstText = '1'] = process.argv.slice(2);
+const blocks = Number(blocksText), first = Number(firstText);
+const build = resolve(buildPath), files = resolve(filesPath);
+const profile = process.env.VLAG_PROFIEL === '1';
+const arms = {
+  'ord-on': { file: `plan-${size}.ifc`, flag: true, model: false },
+  'ord-off': { file: `plan-${size}.ifc`, flag: false, model: false },
+  'model-on': { file: `planned-${size}.ifc`, flag: true, model: true },
+  'eq-off': { file: `ordinary-${size}.ifc`, flag: false, model: false },
+};
+const pair = { ord: ['ord-on', 'ord-off'], model: ['model-on', 'eq-off'], aa: ['ord-off', 'ord-off'] }[comparison];
+assert(pair, 'onbekende vergelijking');
+assert(['open', 'tab'].includes(action), 'onbekende handeling');
+const counts = {};
+for (const { file } of Object.values(arms)) {
+  try { counts[file] = ((await readFile(join(files, file), 'latin1')).match(/=IFCTASK\(/g) ?? []).length; } catch { }
+}
+for (const arm of pair) assert(counts[arms[arm].file] > 0, 'meetbestand ontbreekt: ' + arms[arm].file);
+const mime = { '.js': 'application/javascript', '.html': 'text/html', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.json': 'application/json' };
+const server = createServer((req, res) => {
+  const path = decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname);
+  const fixture = path.startsWith('/meetbestand/');
+  const root = fixture ? files : build;
+  const filepath = join(root, fixture ? path.slice(13) : path === '/' ? 'index.html' : path);
+  if (!filepath.startsWith(root + '/')) { res.writeHead(404).end(); return; }
+  const stream = createReadStream(filepath);
+  stream.on('open', () => { res.setHeader('content-type', mime[extname(filepath)] ?? 'application/octet-stream'); stream.pipe(res); });
+  stream.on('error', () => res.writeHead(404).end());
+});
+await new Promise(done => server.listen(0, '127.0.0.1', done));
+const port = server.address().port;
+const browser = await chromium.launch();
+const timeout = 120_000;
+console.log('ENV ' + JSON.stringify({ action, comparison, size, blocks, first, counts, chromium: browser.version() }));
+
+function install({ flag, file }) {
+  localStorage.setItem('ops-featureFlags', JSON.stringify(flag ? { ifcForeignContent: true } : {}));
+  const now = performance.now.bind(performance);
+  const state = window.__matrix = { now, file, pending: 0, kind: null, armed: false };
+  state.begin = (kind, id) => {
+    Object.assign(state, { kind, id, start: null, finished: null, painted: null, armed: true });
+    state.unsubscribe?.();
+    state.unsubscribe = window.__OPS__.store.subscribe(s => {
+      if (!state.armed || state.start === null || state.finished !== null) return;
+      if (kind === 'open' && s.fileHandle?.name === state.file && s.tasks.length === state.count && !s.isDirty) state.finished = now();
+      if (kind === 'tab' && s.activeDocumentId === id) state.finished = now();
+    });
+  };
+  const fillRect = CanvasRenderingContext2D.prototype.fillRect;
+  let painting = false;
+  CanvasRenderingContext2D.prototype.fillRect = function (x, y, w, h) {
+    if (state.armed && state.finished !== null && state.painted === null && !painting &&
+        x === 0 && y === 0 && this.canvas.dataset?.testid === 'gantt-primary-canvas') {
+      painting = true;
+      const before = window.__OPS__.gantt.paintCount('primary');
+      queueMicrotask(() => {
+        if (window.__OPS__.gantt.paintCount('primary') > before) state.painted = now();
+        painting = false;
+      });
+    }
+    return fillRect.call(this, x, y, w, h);
+  };
+  const NativeWorker = Worker;
+  const post = NativeWorker.prototype.postMessage;
+  const open = new Map();
+  window.Worker = class extends NativeWorker {
+    constructor(...args) {
+      super(...args);
+      const mine = new Set();
+      open.set(this, mine);
+      this.addEventListener('message', ({ data }) => {
+        if (data && typeof data === 'object' && 'id' in data && mine.delete(data.id)) state.pending--;
+      });
+      this.addEventListener('error', () => { state.pending -= mine.size; mine.clear(); });
+    }
+  };
+  NativeWorker.prototype.postMessage = function (message, ...args) {
+    const mine = open.get(this);
+    if (mine && message && typeof message === 'object' && 'id' in message && !mine.has(message.id)) { mine.add(message.id); state.pending++; }
+    return post.call(this, message, ...args);
+  };
+  window.showOpenFilePicker = async () => [await (await navigator.storage.getDirectory()).getFileHandle(state.file)];
+  addEventListener('pointerdown', e => {
+    if (e.isTrusted && state.armed) state.start ??= now();
+  }, true);
+}
+
+async function setup(arm) {
+  const { flag, file } = arms[arm];
+  const context = await browser.newContext({ viewport: { width: 1600, height: 1000 }, locale: 'nl-NL', reducedMotion: 'reduce' });
+  await context.addInitScript(install, { flag, file });
+  const page = await context.newPage();
+  page.setDefaultTimeout(timeout);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('console', message => { if (message.type() === 'error' && !message.text().startsWith('Failed to load resource:')) errors.push(message.text()); });
+  page.on('dialog', dialog => { void dialog.accept(); });
+  await page.goto(`http://127.0.0.1:${port}/`);
+  await page.locator('[data-ops-welcome-dialog] button').filter({ hasText: /^(Overslaan|Skip)$/ }).click();
+  await page.evaluate(async ({ file, copies }) => {
+    const response = await fetch('/meetbestand/' + file);
+    if (!response.ok) throw new Error('Meetbestand ontbreekt: ' + file);
+    const bytes = await response.arrayBuffer();
+    const dir = await navigator.storage.getDirectory();
+    for (const name of copies) {
+      const writable = await (await dir.getFileHandle(name, { create: true })).createWritable();
+      await writable.write(bytes);
+      await writable.close();
+    }
+  }, { file, copies: [file, 'tweede-' + file] });
+  await page.waitForFunction(() => !!window.__OPS__);
+  const flags = await page.evaluate(() => window.__OPS__.store.getState().ui.featureFlags);
+  assert.equal(Boolean(flags.ifcForeignContent), flag);
+  return { context, page, errors, open: page.locator('button.ribbon-btn').filter({ hasText: /^(Open|Openen)$/ }) };
+}
+
+async function settle(page) {
+  await page.waitForFunction(() => window.__matrix.pending === 0, null, { timeout: 30_000 });
+  await page.evaluate(() => new Promise(done => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(done)), 300)));
+}
+
+async function openPlain(session, file, count, model) {
+  const { page, open } = session;
+  await page.evaluate(file => { window.__matrix.file = file; }, file);
+  await open.click();
+  const live = await (await page.waitForFunction(({ file, count }) => {
+    const s = window.__OPS__.store.getState();
+    if (s.fileHandle?.name !== file || s.tasks.length !== count || s.isDirty) return false;
+    return { id: s.activeDocumentId, model: Boolean(s.ifcSource?.buildingModel) };
+  }, { file, count })).jsonValue();
+  assert.equal(live.model, model);
+  return live;
+}
+
+async function startProfiler(context, page) {
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Profiler.enable');
+  await cdp.send('Profiler.setSamplingInterval', { interval: 200 });
+  await cdp.send('Profiler.start');
+  return cdp;
+}
+
+async function observe(arm, slot, rep, position) {
+  const { file, model } = arms[arm];
+  const count = counts[file];
+  const session = await setup(arm);
+  const { page, context, errors } = session;
+  const samples = [];
+  try {
+    if (action === 'open') {
+      await page.evaluate(({ file, count }) => { window.__matrix.file = file; window.__matrix.count = count; window.__matrix.begin('open', null); }, { file, count });
+      const cdp = profile ? await startProfiler(context, page) : null;
+      await session.open.click();
+      await page.waitForFunction(() => window.__matrix.painted !== null);
+      if (cdp) await writeFile(`profiel-${arm}-${rep}-${position}-open.cpuprofile.gz`, gzipSync(JSON.stringify((await cdp.send('Profiler.stop')).profile)));
+      const t = await page.evaluate(() => { const m = window.__matrix; m.armed = false; return { start: m.start, finished: m.finished, painted: m.painted }; });
+      const live = await page.evaluate(() => { const s = window.__OPS__.store.getState(); return { model: Boolean(s.ifcSource?.buildingModel), count: s.tasks.length }; });
+      assert.deepEqual(live, { model, count });
+      assert(t.finished > t.start && t.painted >= t.finished, JSON.stringify(t));
+      samples.push({ action: 'open', elapsed: t.finished - t.start }, { action: 'paint', elapsed: t.painted - t.finished }, { action: 'open-paint', elapsed: t.painted - t.start });
+    } else {
+      const one = await openPlain(session, file, count, model);
+      await settle(page);
+      const two = await openPlain(session, 'tweede-' + file, count, model);
+      assert.notEqual(one.id, two.id);
+      await settle(page);
+      for (const [name, target] of [['tab-heen', one.id], ['tab-terug', two.id]]) {
+        await page.evaluate(id => window.__matrix.begin('tab', id), target);
+        const cdp = profile ? await startProfiler(context, page) : null;
+        await page.locator(`[data-ops-tab="${target}"]`).click();
+        await page.waitForFunction(() => window.__matrix.finished !== null && window.__matrix.painted !== null);
+        if (cdp) await writeFile(`profiel-${arm}-${rep}-${position}-${name}.cpuprofile.gz`, gzipSync(JSON.stringify((await cdp.send('Profiler.stop')).profile)));
+        const t = await page.evaluate(() => { const m = window.__matrix; m.armed = false; return { start: m.start, finished: m.finished, painted: m.painted }; });
+        assert(t.finished > t.start && t.painted >= t.finished, JSON.stringify(t));
+        samples.push({ action: name, elapsed: t.finished - t.start }, { action: name + '-paint', elapsed: t.painted - t.start });
+        await settle(page);
+      }
+    }
+    assert.deepEqual(errors, []);
+    for (const sample of samples) console.log('MATRIX ' + JSON.stringify({ arm, slot, comparison, size, rep, position, count, ...sample }));
+  } catch (error) {
+    console.log('MATRIX ERROR ' + JSON.stringify({ arm, rep, position, errors, message: String(error) }));
+    throw error;
+  } finally { await context.close(); }
+}
+
+try {
+  const [a, b] = pair;
+  for (let rep = first; rep < first + blocks; rep++) {
+    const order = rep % 2 ? ['A', 'B', 'B', 'A'] : ['B', 'A', 'A', 'B'];
+    for (const [position, slot] of order.entries()) await observe(slot === 'A' ? a : b, slot, rep, position);
+  }
+} finally {
+  await browser.close();
+  server.close();
+}
