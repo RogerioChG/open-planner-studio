@@ -51,7 +51,7 @@ function install({ flag, file }) {
   const now = performance.now.bind(performance);
   const state = window.__matrix = { now, file, pending: 0, kind: null, armed: false };
   state.begin = (kind, id) => {
-    Object.assign(state, { kind, id, start: null, finished: null, painted: null, armed: true });
+    Object.assign(state, { kind, id, start: null, finished: null, painted: null, armed: true, posts: [] });
     state.unsubscribe?.();
     state.unsubscribe = window.__OPS__.store.subscribe(s => {
       if (!state.armed || state.start === null || state.finished !== null) return;
@@ -79,6 +79,7 @@ function install({ flag, file }) {
   window.Worker = class extends NativeWorker {
     constructor(...args) {
       super(...args);
+      this.__url = String(args[0]).split('/').pop().replace(/-[A-Za-z0-9_]+\.js.*/, '');
       const mine = new Set();
       open.set(this, mine);
       this.addEventListener('message', ({ data }) => {
@@ -89,6 +90,9 @@ function install({ flag, file }) {
   };
   NativeWorker.prototype.postMessage = function (message, ...args) {
     const mine = open.get(this);
+    if (state.armed && state.start !== null && state.painted === null) {
+      state.posts.push((this.__url ?? '?') + ':' + (message && typeof message === 'object' ? Object.keys(message).filter(k => k !== 'id').join('+') : typeof message));
+    }
     if (mine && message && typeof message === 'object' && 'id' in message && !mine.has(message.id)) { mine.add(message.id); state.pending++; }
     return post.call(this, message, ...args);
   };
@@ -183,8 +187,9 @@ async function observe(arm, slot, rep, position) {
         await page.locator(`[data-ops-tab="${target}"]`).click();
         await page.waitForFunction(() => window.__matrix.finished !== null && window.__matrix.painted !== null);
         if (cdp) await writeFile(`profiel-${arm}-${rep}-${position}-${name}.cpuprofile.gz`, gzipSync(JSON.stringify((await cdp.send('Profiler.stop')).profile)));
-        const t = await page.evaluate(() => { const m = window.__matrix; m.armed = false; return { start: m.start, finished: m.finished, painted: m.painted }; });
+        const t = await page.evaluate(() => { const m = window.__matrix; m.armed = false; return { start: m.start, finished: m.finished, painted: m.painted, posts: m.posts }; });
         assert(t.finished > t.start && t.painted >= t.finished, JSON.stringify(t));
+        if (process.env.VLAG_BERICHTEN === '1') console.log('BERICHTEN ' + JSON.stringify({ arm, name, posts: t.posts }));
         samples.push({ action: name, elapsed: t.finished - t.start }, { action: name + '-paint', elapsed: t.painted - t.start });
         await settle(page);
       }
