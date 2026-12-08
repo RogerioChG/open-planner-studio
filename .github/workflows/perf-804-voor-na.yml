@@ -58,7 +58,7 @@ jobs:
   observe:
     needs: build
     if: always() && (needs.build.result == 'success' || inputs.buildrun != '')
-    name: meet ${{ matrix.build }} ${{ matrix.size }} ${{ matrix.action }} ${{ matrix.comparison }} blokken ${{ matrix.first || '1' }}+${{ matrix.blocks }}
+    name: meet ${{ matrix.build }}${{ matrix.main && format(' tegen {0}', matrix.main) || '' }} ${{ matrix.size }} ${{ matrix.action }} ${{ matrix.comparison }} blokken ${{ matrix.first || '1' }}+${{ matrix.blocks }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -76,6 +76,13 @@ jobs:
         with:
           name: vlag-build-${{ inputs.buildrun || github.run_id }}-1-${{ matrix.build }}
           path: meting
+          run-id: ${{ inputs.buildrun || github.run_id }}
+          github-token: ${{ github.token }}
+      - if: matrix.main
+        uses: actions/download-artifact@v4
+        with:
+          name: vlag-build-${{ inputs.buildrun || github.run_id }}-1-${{ matrix.main }}
+          path: meting-main
           run-id: ${{ inputs.buildrun || github.run_id }}
           github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
@@ -100,14 +107,15 @@ jobs:
           COMPARISON: ${{ matrix.comparison }}
           BLOCKS: ${{ matrix.blocks }}
           FIRST: ${{ matrix.first || '1' }}
+          MAIN_BUILD: ${{ matrix.main && 'meting-main/build' || '' }}
           VLAG_PROFIEL: ${{ inputs.profile && '1' || '0' }}
         run: |
-          node scripts/proef/meet-vlaggen-804.mjs "$ACTION" "$COMPARISON" "$SIZE" "$BLOCKS" meting/build meting/files "$FIRST" | tee timings.log
+          node scripts/proef/meet-vlaggen-804.mjs "$ACTION" "$COMPARISON" "$SIZE" "$BLOCKS" meting/build meting/files "$FIRST" "$MAIN_BUILD" | tee timings.log
           if [ "$VLAG_PROFIEL" = 1 ]; then node scripts/proef/profiel-vlag-804.mjs; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: vlag-observaties-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.build }}-${{ matrix.size }}-${{ matrix.action }}-${{ matrix.comparison }}-${{ matrix.first || '1' }}
+          name: vlag-observaties-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.build }}-${{ matrix.main || 'x' }}-${{ matrix.size }}-${{ matrix.action }}-${{ matrix.comparison }}-${{ matrix.first || '1' }}
           path: |
             timings.log
             profiel-*.cpuprofile.gz

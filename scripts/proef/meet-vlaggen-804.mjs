@@ -6,17 +6,20 @@ import { extname, join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { chromium } from 'playwright';
 
-const [action, comparison, size, blocksText, buildPath, filesPath, firstText = '1'] = process.argv.slice(2);
+const [action, comparison, size, blocksText, buildPath, filesPath, firstText = '1', mainBuildPath = ''] = process.argv.slice(2);
 const blocks = Number(blocksText), first = Number(firstText);
-const build = resolve(buildPath), files = resolve(filesPath);
+const files = resolve(filesPath);
 const profile = process.env.VLAG_PROFIEL === '1';
 const arms = {
   'ord-on': { file: `plan-${size}.ifc`, flag: true, model: false },
   'ord-off': { file: `plan-${size}.ifc`, flag: false, model: false },
   'model-on': { file: `planned-${size}.ifc`, flag: true, model: true },
   'eq-off': { file: `ordinary-${size}.ifc`, flag: false, model: false },
+  'ord-off-main': { file: `plan-${size}.ifc`, flag: false, model: false, main: true },
+  'eq-off-main': { file: `ordinary-${size}.ifc`, flag: false, model: false, main: true },
 };
-const pair = { ord: ['ord-on', 'ord-off'], model: ['model-on', 'eq-off'], aa: ['ord-off', 'ord-off'] }[comparison];
+const pair = { ord: ['ord-on', 'ord-off'], model: ['model-on', 'eq-off'], aa: ['ord-off', 'ord-off'], 'ord-main': ['ord-off', 'ord-off-main'], 'eq-main': ['eq-off', 'eq-off-main'] }[comparison];
+assert(!pair.some(arm => arms[arm].main) || mainBuildPath, 'tweede build ontbreekt');
 assert(pair, 'onbekende vergelijking');
 assert(['open', 'tab'].includes(action), 'onbekende handeling');
 const counts = {};
@@ -25,7 +28,7 @@ for (const { file } of Object.values(arms)) {
 }
 for (const arm of pair) assert(counts[arms[arm].file] > 0, 'meetbestand ontbreekt: ' + arms[arm].file);
 const mime = { '.js': 'application/javascript', '.html': 'text/html', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.json': 'application/json' };
-const server = createServer((req, res) => {
+const serve = build => createServer((req, res) => {
   const path = decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname);
   const fixture = path.startsWith('/meetbestand/');
   const root = fixture ? files : build;
@@ -35,8 +38,9 @@ const server = createServer((req, res) => {
   stream.on('open', () => { res.setHeader('content-type', mime[extname(filepath)] ?? 'application/octet-stream'); stream.pipe(res); });
   stream.on('error', () => res.writeHead(404).end());
 });
-await new Promise(done => server.listen(0, '127.0.0.1', done));
-const port = server.address().port;
+const servers = [serve(resolve(buildPath)), ...(mainBuildPath ? [serve(resolve(mainBuildPath))] : [])];
+for (const server of servers) await new Promise(done => server.listen(0, '127.0.0.1', done));
+const portOf = arm => servers[arms[arm].main ? 1 : 0].address().port;
 const browser = await chromium.launch();
 const timeout = 120_000;
 console.log('ENV ' + JSON.stringify({ action, comparison, size, blocks, first, counts, chromium: browser.version() }));
@@ -104,7 +108,7 @@ async function setup(arm) {
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (message.type() === 'error' && !message.text().startsWith('Failed to load resource:')) errors.push(message.text()); });
   page.on('dialog', dialog => { void dialog.accept(); });
-  await page.goto(`http://127.0.0.1:${port}/`);
+  await page.goto(`http://127.0.0.1:${portOf(arm)}/`);
   await page.locator('[data-ops-welcome-dialog] button').filter({ hasText: /^(Overslaan|Skip)$/ }).click();
   await page.evaluate(async ({ file, copies }) => {
     const response = await fetch('/meetbestand/' + file);
@@ -201,5 +205,5 @@ try {
   }
 } finally {
   await browser.close();
-  server.close();
+  for (const server of servers) server.close();
 }
