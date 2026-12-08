@@ -48,17 +48,21 @@ for (let i = 0; i < reps; i++) {
   const r = await tryMerge(edited, opened.ifcSource!);
   merge.push(performance.now() - t0);
   if (!r.ok) throw new Error('merge weigert bij herhaling');
+  if (process.env.MARK) console.log('ORD-START');
   const t1 = performance.now();
   writeIFC(edited);
   const t2 = performance.now();
+  if (process.env.MARK) console.log('ORD-END');
   ordinary.push(t2 - t1);
   windows.push([t1, t2]);
   const collect = (globalThis as { gc?: () => void }).gc;
   if (collect) {
     collect();
+    if (process.env.MARK) console.log('SET-START');
     const t3 = performance.now();
     writeIFC(edited);
     settled.push(performance.now() - t3);
+    if (process.env.MARK) console.log('SET-END');
   }
 }
 await new Promise(resolve => setTimeout(resolve, 100));

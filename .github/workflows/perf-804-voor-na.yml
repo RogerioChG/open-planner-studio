@@ -91,6 +91,20 @@ jobs:
             done
           done
           node harness/scripts/proef/profiel-som-804.mjs prof-voor prof-na
+      - if: matrix.trace
+        shell: bash
+        run: |
+          set -u
+          for block in $(seq 1 "${{ matrix.trace }}"); do
+            if [ $((block % 2)) -eq 1 ]; then order="voor na na voor"; else order="na voor voor na"; fi
+            k=0
+            for arm in $order; do
+              k=$((k + 1))
+              MARK=1 node --expose-gc --trace-opt --trace-deopt "$arm.mjs" "$SIZE" 1 "$arm" > "trace-$arm-$block-$k.log" 2>&1 || true
+              grep -E '^MERGEOPSLAG ' "trace-$arm-$block-$k.log" | cut -c1-400 || { tail -20 "trace-$arm-$block-$k.log"; exit 1; }
+            done
+          done
+          node harness/scripts/proef/trace-som-804.mjs trace-*.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
