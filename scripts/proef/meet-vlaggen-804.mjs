@@ -205,6 +205,45 @@ async function observe(arm, slot, rep, position) {
             cur[0] += snap.nodes[i + si]; cur[1]++;
             agg.set(key, cur);
           }
+          const ef = snap.snapshot.meta.edge_fields, etypes = snap.snapshot.meta.edge_types[0];
+          const ew = ef.length, eti = ef.indexOf('type'), eni = ef.indexOf('name_or_index'), eto = ef.indexOf('to_node');
+          const eci = f.indexOf('edge_count');
+          const count = snap.nodes.length / w;
+          const retainers = Array.from({ length: count }, () => []);
+          let e = 0;
+          for (let n = 0; n < count; n++) {
+            const ec = snap.nodes[n * w + eci];
+            for (let k = 0; k < ec; k++, e += ew) {
+              const type = etypes[snap.edges[e + eti]];
+              if (type === 'weak') continue;
+              const name = type === 'element' || type === 'hidden' ? '[' + snap.edges[e + eni] + ']' : snap.strings[snap.edges[e + eni]];
+              retainers[snap.edges[e + eto] / w].push([n, type + ':' + name]);
+            }
+          }
+          const label = n => types[snap.nodes[n * w + ti]] + ' ' + String(snap.strings[snap.nodes[n * w + ni]]).slice(0, 50) + ' #' + snap.nodes[n * w + si];
+          const pathOf = start => {
+            const prev = new Map([[start, null]]);
+            const queue = [start];
+            while (queue.length) {
+              const n = queue.shift();
+              if (n === 0) break;
+              for (const [r, edge] of retainers[n]) if (!prev.has(r)) { prev.set(r, [n, edge]); queue.push(r); }
+            }
+            if (!prev.has(0)) return ['unreachable'];
+            const out = [];
+            let at = 0;
+            while (at !== start && out.length < 40) { const [child, edge] = prev.get(at); out.push(label(at) + ' -' + edge + '->'); at = child; }
+            out.push(label(start));
+            return out.reverse().slice(0, 25);
+          };
+          const big = [];
+          for (let n = 0; n < count; n++) if (snap.strings[snap.nodes[n * w + ni]] === 'system / JSArrayBufferData' && snap.nodes[n * w + si] > 100000) big.push(n);
+          for (const n of big) console.log('PAD ' + JSON.stringify({ arm, what: 'buffer', path: pathOf(n) }));
+          const sliced = [];
+          for (let n = 0; n < count && sliced.length < 400; n++) if (types[snap.nodes[n * w + ti]] === 'sliced string') sliced.push(n);
+          const seenPaths = new Map();
+          for (const n of sliced) { const p = pathOf(n).slice(-8).map(x => x.replace(/#\d+/, '').replace(/@\d+/, '')).join(' '); seenPaths.set(p, (seenPaths.get(p) ?? 0) + 1); }
+          for (const [p, c] of [...seenPaths].sort((x, y) => y[1] - x[1]).slice(0, 8)) console.log('SLICED ' + JSON.stringify({ arm, c, p }));
           console.log('SNAP ' + JSON.stringify({ arm, rows: [...agg].filter(([, v]) => v[0] > 20000).map(([k, v]) => [k, v[0], v[1]]) }));
         }
         await heap.detach();
