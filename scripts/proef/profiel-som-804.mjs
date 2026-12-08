@@ -18,7 +18,7 @@ for (const arm of arms) {
       for (let i = id; nodes.has(i); i = parent.get(i)) names.push(nodes.get(i).callFrame.functionName || '(anon)');
       const top = nodes.get(id).callFrame;
       const r = names[0] === '(garbage collector)' ? 'gc' : names.includes('writeIFC') && !names.some(n => merge.has(n)) ? 'ord' : 'other';
-      const v = { r, key: `${top.functionName || '(anon)'}@${top.url.split('/').pop()}:${top.lineNumber}` };
+      const v = { r, key: top.functionName || `(anon):${top.lineNumber}` };
       cls.set(id, v);
       return v;
     };
