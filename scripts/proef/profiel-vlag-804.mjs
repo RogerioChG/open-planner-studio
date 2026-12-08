@@ -54,7 +54,7 @@ for (const name of files) {
   }
   const key = phase + ' ' + arm;
   if (!groups.has(key)) groups.set(key, []);
-  groups.get(key).push({ self, total, chains, lines });
+  groups.get(key).push({ self, total, chains, lines, app });
 }
 const mean = (list, field) => {
   const sum = new Map();
