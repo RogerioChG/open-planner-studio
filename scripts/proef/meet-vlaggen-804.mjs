@@ -182,6 +182,25 @@ async function observe(arm, slot, rep, position) {
       assert.notEqual(one.id, two.id);
       await settle(page);
       for (const [name, target] of [['tab-heen', one.id], ['tab-terug', two.id]]) {
+        if (process.env.VLAG_BERICHTEN === '1') {
+          const frozen = await page.evaluate(() => {
+            const draftable = v => v !== null && typeof v === 'object' && (Array.isArray(v) || v instanceof Map || v instanceof Set || [Object.prototype, null].includes(Object.getPrototypeOf(v)));
+            const size = (v, seen) => { if (!draftable(v) || seen.has(v)) return 0; seen.add(v); let n = 1; const vals = v instanceof Map || v instanceof Set ? [...v.values()] : Object.values(v); for (const x of vals) n += size(x, seen); return n; };
+            const out = [];
+            const walk = (v, path, seen) => {
+              if (!draftable(v) || seen.has(v)) return;
+              seen.add(v);
+              if (!Object.isFrozen(v)) { out.push(path + ' n=' + size(v, new Set())); if (out.length > 40) return; }
+              const entries = v instanceof Map ? [...v.entries()].map(([k, x]) => ['<' + String(k).slice(0, 24) + '>', x]) : v instanceof Set ? [...v].map((x, i) => ['{' + i + '}', x]) : Object.entries(v);
+              for (const [k, x] of entries) walk(x, path + '.' + k, seen);
+            };
+            const st = window.__OPS__.store.getState();
+            const seen = new Set();
+            for (const k of Object.keys(st)) if (typeof st[k] !== 'function') walk(st[k], 'state.' + k, seen);
+            return { active: st.activeDocumentId, unfrozen: out.filter(p => !out.some(q => q !== p && p.startsWith(q.split(' ')[0] + '.'))).slice(0, 25) };
+          });
+          console.log('BEVROREN ' + JSON.stringify({ arm, name, ...frozen }));
+        }
         await page.evaluate(id => window.__matrix.begin('tab', id), target);
         const cdp = profile ? await startProfiler(context, page) : null;
         await page.locator(`[data-ops-tab="${target}"]`).click();
