@@ -16,6 +16,9 @@ on:
       profile:
         type: boolean
         default: false
+      diagnose:
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
@@ -109,7 +112,7 @@ jobs:
           FIRST: ${{ matrix.first || '1' }}
           MAIN_BUILD: ${{ matrix.main && 'meting-main/build' || '' }}
           VLAG_PROFIEL: ${{ inputs.profile && '1' || '0' }}
-          VLAG_BERICHTEN: '0'
+          VLAG_BERICHTEN: ${{ inputs.diagnose && '1' || '0' }}
         run: |
           node scripts/proef/meet-vlaggen-804.mjs "$ACTION" "$COMPARISON" "$SIZE" "$BLOCKS" meting/build meting/files "$FIRST" "$MAIN_BUILD" | tee timings.log
           if [ "$VLAG_PROFIEL" = 1 ]; then node scripts/proef/profiel-vlag-804.mjs; fi
